@@ -28,7 +28,115 @@ const EVENT = {
 };
 
 /* ===== 2. PASS DRAWING ===== */
+
+/* YOUR DESIGNED GRAPHIC
+   1. Save your pass design (PNG or JPG) in the same folder as this file, e.g. pass-template.png
+   2. Put its file name in "src" below. Leave src as '' to use the built-in pink design instead.
+   3. Tell the page where the QR goes. Every number is a fraction of the graphic (0 to 1):
+        qr.centerX = horizontal centre of the white box   (0.5 = middle)
+        qr.top     = where the white box starts from the top (0.45 = 45% down)
+        qr.width   = width of the white box                 (0.5 = half the graphic's width)
+   4. To see exactly where things land, open any pass link with &guide=1 on the end:
+        index.html?c=THE-CODE&guide=1
+      A red box shows the QR area and thin red lines show the text rows. Adjust, refresh, repeat.
+   The graphic keeps its own proportions; any size works (it is scaled down to maxWidth). */
+const TEMPLATE = {
+  src: 'pass-template.png',
+  maxWidth: 1200,                  // width of the finished pass in pixels
+  qr: { centerX: 0.5, top: 0.45, width: 0.5 },
+  /* Text lines. y = fraction down the graphic, size = fraction of the graphic's width.
+     Set a line to null to hide it (for example if your design already has that wording). */
+  name:   { y: 0.38, size: 0.055, color: '#2a1620', font: '"Playfair Display", Georgia, serif', weight: 700 },
+  guests: { y: 0.42, size: 0.028, color: '#4a3540', font: 'Montserrat, sans-serif',            weight: 500 },
+  code:   { gap: 0.045, size: 0.032, color: '#2a1620', font: 'Montserrat, sans-serif',          weight: 600 }  // sits under the QR box
+};
+
+const GUIDE = new URLSearchParams(location.search).get('guide') === '1';
+
+const loadImg = (src) => new Promise((resolve, reject) => {
+  const i = new Image();
+  i.onload = () => resolve(i);
+  i.onerror = () => reject(new Error('Could not load the pass graphic: ' + src));
+  i.src = src;
+});
+
 async function makePass(r) {
+  try {
+    await Promise.all([
+      document.fonts.load('700 40px "Playfair Display"'),
+      document.fonts.load('600 20px Montserrat'),
+      document.fonts.load('500 20px Montserrat')
+    ]);
+  } catch (e) {}
+
+  if (TEMPLATE.src) {
+    try { return await makeTemplatePass(r); }
+    catch (e) { console.warn(e); /* the pass still works: fall back to the built-in design */ }
+  }
+  return makeClassicPass(r);
+}
+
+async function makeTemplatePass(r) {
+  const bg = await loadImg(TEMPLATE.src);
+  const W = Math.min(TEMPLATE.maxWidth, bg.naturalWidth);
+  const H = Math.round(W * bg.naturalHeight / bg.naturalWidth);
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  x.textAlign = 'center';
+  x.drawImage(bg, 0, 0, W, H);
+
+  const cx = TEMPLATE.qr.centerX * W;
+  const T = (t, y, font, col, ls) => { x.font = font; x.fillStyle = col; x.letterSpacing = ls || '0px'; x.fillText(t, cx, y); };
+
+  /* QR code on a white box. The box always keeps a 4-module white border so scanners read it reliably. */
+  const q = qrcode(0, 'M'); q.addData(r.ticket_code); q.make();
+  const n = q.getModuleCount();
+  const boxW = TEMPLATE.qr.width * W;
+  const cell = Math.floor(boxW / (n + 8));
+  const pad = cell * 4, size = cell * n, box = size + pad * 2;
+  const bx = cx - box / 2, by = TEMPLATE.qr.top * H;
+  x.fillStyle = '#fff';
+  x.beginPath(); x.roundRect(bx, by, box, box, Math.round(W * 0.015)); x.fill();
+  x.fillStyle = '#000';
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (q.isDark(i, j)) x.fillRect(bx + pad + j * cell, by + pad + i * cell, cell, cell);
+
+  /* Guest name (shrinks if long) */
+  const N = TEMPLATE.name;
+  if (N) {
+    const nm = String(r.name).toUpperCase();
+    let px = Math.round(N.size * W);
+    x.letterSpacing = '0px';
+    while (px > 14) { x.font = `${N.weight} ${px}px ${N.font}`; if (x.measureText(nm).width < W * 0.84) break; px -= 2; }
+    T(nm, N.y * H, `${N.weight} ${px}px ${N.font}`, N.color, '2px');
+  }
+
+  /* Number of guests */
+  const G = TEMPLATE.guests;
+  if (G) {
+    const total = 1 + (r.plus_ones || 0);
+    T(total === 1 ? 'Admits 1 guest' : `Admits ${total} guests (guest + ${r.plus_ones})`, G.y * H,
+      `${G.weight} ${Math.round(G.size * W)}px ${G.font}`, G.color, '1px');
+  }
+
+  /* Ticket code under the QR box */
+  const K = TEMPLATE.code;
+  if (K) T(r.ticket_code, by + box + K.gap * H, `${K.weight} ${Math.round(K.size * W)}px ${K.font}`, K.color, '6px');
+
+  /* Guide mode: red outlines so you can line everything up with your graphic */
+  if (GUIDE) {
+    x.save();
+    x.strokeStyle = 'red'; x.lineWidth = 3; x.setLineDash([12, 8]);
+    x.strokeRect(bx, by, box, box);
+    x.lineWidth = 1;
+    [N && N.y, G && G.y].filter(v => v != null).forEach(v => { x.beginPath(); x.moveTo(0, v * H); x.lineTo(W, v * H); x.stroke(); });
+    x.restore();
+  }
+  return c;
+}
+
+/* Built-in design, used when TEMPLATE.src is empty or the graphic cannot load */
+async function makeClassicPass(r) {
   try {
     await Promise.all([
       document.fonts.load('700 40px "Playfair Display"'),
@@ -105,12 +213,21 @@ const loadScript = (src) => new Promise((resolve, reject) => {
 
     if (!window.supabase) throw new Error('Supabase library did not load.');
     if (typeof qrcode !== 'function') throw new Error('QR library did not load.');
-    if (!SB_KEY || SB_KEY.includes('PASTE') || SB_KEY.includes('*')) throw new Error('The Supabase key has not been added to ticket.html.');
+    if (!SB_KEY || SB_KEY.includes('PASTE') || SB_KEY.includes('*')) throw new Error('The Supabase key has not been added to index.html.');
 
     const sb = window.supabase.createClient(SB_URL, SB_KEY);
     const { data, error } = await sb.rpc('get_ticket', { code });
     if (error) throw new Error('Database error: ' + error.message);
     if (!data || !data.length) { say('We could not find this pass.<br>Please contact the event planner.'); return; }
+
+    const t = data[0], d = new Date(t.event_date), TZ = 'Africa/Lagos';
+    Object.assign(EVENT, {
+      couple: t.event_title,
+      date: d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: TZ }),
+      time: d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TZ }),
+      place: t.event_place,
+      planner: t.event_planner ? 'Planned by ' + t.event_planner : ''
+    });
 
     const url = (await makePass(data[0])).toDataURL('image/png');
     const filename = String(data[0].name || 'guest').replace(/[^a-z0-9]+/gi, '-') || 'guest';
