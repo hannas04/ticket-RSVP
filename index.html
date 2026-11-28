@@ -5,7 +5,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
-<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600&family=Playfair+Display:wght@700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 body{margin:0;min-height:100svh;display:grid;place-items:center;background:#fff1f6;font-family:Montserrat,sans-serif;color:#2a1620;text-align:center;padding:24px}
 img{width:min(340px,88vw);border-radius:16px;box-shadow:0 24px 50px -24px rgba(143,31,76,.6)}
@@ -14,180 +14,14 @@ small{display:block;margin-top:14px;color:#6b4a58}
 </style></head><body>
 <div id="box"><p>Loading your pass…</p></div>
 
+<!-- pass.js draws the pass. It must be in the SAME folder as this page. -->
+<script src="pass.js"></script>
 <script>
 /* ===== 1. YOUR SETTINGS ===== */
 const SB_URL = 'https://wwxqphxhdrhcusvjffka.supabase.co';
-const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind3eHFwaHhoZHJoY3VzdmpmZmthIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM2MDMxMTYsImV4cCI6MjEwOTE3OTExNn0.Ltw3iL2EeX3E-utG66gRE2r-MtBeNQ1IJEhpy4mY730';   // long key starting with eyJ... (or sb_publishable_...)
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind3eHFwaHhoZHJoY3VzdmpmZmthIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM2MDMxMTYsImV4cCI6MjEwOTE3OTExNn0.Ltw3iL2EeX3E-utG66gRE2r-MtBeNQ1IJEhpy4mY730';   // the ANON key only
 
-const EVENT = {
-  couple: 'Emma & Lucas',
-  date: 'Saturday, 17 July 2027',
-  time: '11:00 AM',
-  place: 'Lagos, Nigeria',
-  planner: 'Planned by Ever After Events'
-};
-
-/* ===== 2. PASS DRAWING ===== */
-
-/* YOUR DESIGNED GRAPHIC
-   1. Save your pass design (PNG or JPG) in the same folder as this file, e.g. pass-template.png
-   2. Put its file name in "src" below. Leave src as '' to use the built-in pink design instead.
-   3. Tell the page where the QR goes. Every number is a fraction of the graphic (0 to 1):
-        qr.centerX = horizontal centre of the white box   (0.5 = middle)
-        qr.top     = where the white box starts from the top (0.45 = 45% down)
-        qr.width   = width of the white box                 (0.5 = half the graphic's width)
-   4. To see exactly where things land, open any pass link with &guide=1 on the end:
-        index.html?c=THE-CODE&guide=1
-      A red box shows the QR area and thin red lines show the text rows. Adjust, refresh, repeat.
-   The graphic keeps its own proportions; any size works (it is scaled down to maxWidth). */
-const TEMPLATE = {
-  src: 'pass-template.png',
-  maxWidth: 1200,                  // width of the finished pass in pixels
-  qr: { centerX: 0.5, top: 0.45, width: 0.5 },
-  /* Text lines. y = fraction down the graphic, size = fraction of the graphic's width.
-     Set a line to null to hide it (for example if your design already has that wording). */
-  name:   { y: 0.38, size: 0.055, color: '#2a1620', font: '"Playfair Display", Georgia, serif', weight: 700 },
-  guests: { y: 0.42, size: 0.028, color: '#4a3540', font: 'Montserrat, sans-serif',            weight: 500 },
-  code:   { gap: 0.045, size: 0.032, color: '#2a1620', font: 'Montserrat, sans-serif',          weight: 600 }  // sits under the QR box
-};
-
-const GUIDE = new URLSearchParams(location.search).get('guide') === '1';
-
-const loadImg = (src) => new Promise((resolve, reject) => {
-  const i = new Image();
-  i.onload = () => resolve(i);
-  i.onerror = () => reject(new Error('Could not load the pass graphic: ' + src));
-  i.src = src;
-});
-
-async function makePass(r) {
-  try {
-    await Promise.all([
-      document.fonts.load('700 40px "Playfair Display"'),
-      document.fonts.load('600 20px Montserrat'),
-      document.fonts.load('500 20px Montserrat')
-    ]);
-  } catch (e) {}
-
-  if (TEMPLATE.src) {
-    try { return await makeTemplatePass(r); }
-    catch (e) { console.warn(e); /* the pass still works: fall back to the built-in design */ }
-  }
-  return makeClassicPass(r);
-}
-
-async function makeTemplatePass(r) {
-  const bg = await loadImg(TEMPLATE.src);
-  const W = Math.min(TEMPLATE.maxWidth, bg.naturalWidth);
-  const H = Math.round(W * bg.naturalHeight / bg.naturalWidth);
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  const x = c.getContext('2d');
-  x.textAlign = 'center';
-  x.drawImage(bg, 0, 0, W, H);
-
-  const cx = TEMPLATE.qr.centerX * W;
-  const T = (t, y, font, col, ls) => { x.font = font; x.fillStyle = col; x.letterSpacing = ls || '0px'; x.fillText(t, cx, y); };
-
-  /* QR code on a white box. The box always keeps a 4-module white border so scanners read it reliably. */
-  const q = qrcode(0, 'M'); q.addData(r.ticket_code); q.make();
-  const n = q.getModuleCount();
-  const boxW = TEMPLATE.qr.width * W;
-  const cell = Math.floor(boxW / (n + 8));
-  const pad = cell * 4, size = cell * n, box = size + pad * 2;
-  const bx = cx - box / 2, by = TEMPLATE.qr.top * H;
-  x.fillStyle = '#fff';
-  x.beginPath(); x.roundRect(bx, by, box, box, Math.round(W * 0.015)); x.fill();
-  x.fillStyle = '#000';
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (q.isDark(i, j)) x.fillRect(bx + pad + j * cell, by + pad + i * cell, cell, cell);
-
-  /* Guest name (shrinks if long) */
-  const N = TEMPLATE.name;
-  if (N) {
-    const nm = String(r.name).toUpperCase();
-    let px = Math.round(N.size * W);
-    x.letterSpacing = '0px';
-    while (px > 14) { x.font = `${N.weight} ${px}px ${N.font}`; if (x.measureText(nm).width < W * 0.84) break; px -= 2; }
-    T(nm, N.y * H, `${N.weight} ${px}px ${N.font}`, N.color, '2px');
-  }
-
-  /* Number of guests */
-  const G = TEMPLATE.guests;
-  if (G) {
-    const total = 1 + (r.plus_ones || 0);
-    T(total === 1 ? 'Admits 1 guest' : `Admits ${total} guests (guest + ${r.plus_ones})`, G.y * H,
-      `${G.weight} ${Math.round(G.size * W)}px ${G.font}`, G.color, '1px');
-  }
-
-  /* Ticket code under the QR box */
-  const K = TEMPLATE.code;
-  if (K) T(r.ticket_code, by + box + K.gap * H, `${K.weight} ${Math.round(K.size * W)}px ${K.font}`, K.color, '6px');
-
-  /* Guide mode: red outlines so you can line everything up with your graphic */
-  if (GUIDE) {
-    x.save();
-    x.strokeStyle = 'red'; x.lineWidth = 3; x.setLineDash([12, 8]);
-    x.strokeRect(bx, by, box, box);
-    x.lineWidth = 1;
-    [N && N.y, G && G.y].filter(v => v != null).forEach(v => { x.beginPath(); x.moveTo(0, v * H); x.lineTo(W, v * H); x.stroke(); });
-    x.restore();
-  }
-  return c;
-}
-
-/* Built-in design, used when TEMPLATE.src is empty or the graphic cannot load */
-async function makeClassicPass(r) {
-  try {
-    await Promise.all([
-      document.fonts.load('700 40px "Playfair Display"'),
-      document.fonts.load('600 20px Montserrat'),
-      document.fonts.load('500 20px Montserrat')
-    ]);
-  } catch (e) {}
-
-  const W = 800, H = 1250, c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  const x = c.getContext('2d');
-  x.textAlign = 'center';
-  const T = (t, y, font, col, ls) => { x.font = font; x.fillStyle = col; x.letterSpacing = ls || '0px'; x.fillText(t, W / 2, y); };
-
-  const g = x.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, '#ffc2d9'); g.addColorStop(.5, '#ee6fa0'); g.addColorStop(1, '#c2275f');
-  x.fillStyle = g; x.fillRect(0, 0, W, H);
-  x.fillStyle = '#fffafb'; x.beginPath(); x.roundRect(40, 40, W - 80, H - 80, 28); x.fill();
-  x.strokeStyle = '#f1c5d6'; x.lineWidth = 2; x.beginPath(); x.roundRect(60, 60, W - 120, H - 120, 20); x.stroke();
-
-  T('WEDDING PASS', 130, '600 24px Montserrat, sans-serif', '#d6407a', '6px');
-  T(EVENT.couple, 215, '700 58px "Playfair Display", Georgia, serif', '#2a1620', '1px');
-  T(EVENT.date + ' · ' + EVENT.time, 270, '500 24px Montserrat, sans-serif', '#6b4a58', '1px');
-  T(EVENT.place, 305, '500 22px Montserrat, sans-serif', '#6b4a58', '1px');
-
-  const nm = String(r.name).toUpperCase();
-  let fs = 46; x.letterSpacing = '0px';
-  while (fs > 22) {
-    x.font = `700 ${fs}px "Playfair Display", Georgia, serif`;
-    if (x.measureText(nm).width < W - 200) break;
-    fs -= 2;
-  }
-  T(nm, 390, `700 ${fs}px "Playfair Display", Georgia, serif`, '#8f1f4c', '2px');
-
-  const total = 1 + (r.plus_ones || 0);
-  T(total === 1 ? 'Admits 1 guest' : `Admits ${total} guests (guest + ${r.plus_ones})`, 440, '500 24px Montserrat, sans-serif', '#6b4a58', '1px');
-
-  const q = qrcode(0, 'M'); q.addData(r.ticket_code); q.make();
-  const n = q.getModuleCount(), cell = Math.floor(440 / n), size = cell * n, ox = (W - size) / 2, oy = 510;
-  x.fillStyle = '#fff'; x.fillRect(ox - 28, oy - 28, size + 56, size + 56);
-  x.strokeStyle = '#f1c5d6'; x.lineWidth = 2; x.strokeRect(ox - 28, oy - 28, size + 56, size + 56);
-  x.fillStyle = '#2a1620';
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (q.isDark(i, j)) x.fillRect(ox + j * cell, oy + i * cell, cell, cell);
-
-  T(r.ticket_code, oy + size + 85, '600 34px Montserrat, sans-serif', '#2a1620', '8px');
-  T('Present this QR code at the gate', oy + size + 135, '500 22px Montserrat, sans-serif', '#d6407a', '2px');
-  T(EVENT.planner, H - 115, '500 20px Montserrat, sans-serif', '#6b4a58', '2px');
-  return c;
-}
-
-/* ===== 3. PAGE LOGIC ===== */
+/* ===== 2. PAGE LOGIC (the pass drawing itself lives in pass.js) ===== */
 const box = document.getElementById('box');
 const say = (t) => { box.innerHTML = `<p>${t}</p>`; };
 
@@ -211,6 +45,7 @@ const loadScript = (src) => new Promise((resolve, reject) => {
       loadScript('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js')
     ]);
 
+    if (typeof makePass !== 'function') throw new Error('pass.js is missing. Upload it next to index.html.');
     if (!window.supabase) throw new Error('Supabase library did not load.');
     if (typeof qrcode !== 'function') throw new Error('QR library did not load.');
     if (!SB_KEY || SB_KEY.includes('PASTE') || SB_KEY.includes('*')) throw new Error('The Supabase key has not been added to index.html.');
@@ -229,6 +64,13 @@ const loadScript = (src) => new Promise((resolve, reject) => {
       planner: t.event_planner ? 'Planned by ' + t.event_planner : ''
     });
 
+    /* The event's uploaded pass design. If there is none (or the SQL has not been run yet),
+       the built-in design is used and the pass still works. */
+    try {
+      const pd = await sb.rpc('get_pass_design', { code });
+      if (!pd.error && pd.data && pd.data.length) setPassDesign(passDesignFromRow(pd.data[0], SB_URL));
+    } catch (e) {}
+
     const url = (await makePass(data[0])).toDataURL('image/png');
     const filename = String(data[0].name || 'guest').replace(/[^a-z0-9]+/gi, '-') || 'guest';
     box.innerHTML = `<img src="${url}" alt="Your wedding pass"><br>
@@ -239,3 +81,4 @@ const loadScript = (src) => new Promise((resolve, reject) => {
   }
 })();
 </script>
+</body></html>
