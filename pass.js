@@ -7,6 +7,14 @@
    - Otherwise (or if anything goes wrong) the built-in pink design is used,
      so a pass always works. */
 
+if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D.prototype.roundRect) {
+  CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+    r = Math.min((typeof r === 'number' ? r : (Array.isArray(r) ? r[0] : 0)) || 0, w / 2, h / 2);
+    this.moveTo(x + r, y); this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r);
+    this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath();
+  };
+}
+
 const EVENT = { couple: "Emma & Lucas", date: "Saturday, 17 July 2027", time: "11:00 AM", place: "Lagos, Nigeria", planner: "Planned by Ever After Events" };
 
 /* Where things go on a custom graphic. Numbers are percentages of the graphic. */
@@ -17,6 +25,7 @@ const DEFAULT_PASS_LAYOUT = {
   showName: false, nameY: 38,
   showGuests: false, guestsY: 42,
   showCode: true,                  // ticket code under the QR
+  codeFontSize: 3.2,               // ticket-code font size as a percentage of the graphic width
   textColor: '#2a1620'
 };
 
@@ -99,7 +108,11 @@ async function drawDesignPass(r, d) {
   x.fillStyle = '#000';
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (q.isDark(i, j)) x.fillRect(bx + pad + j * cell, by + pad + i * cell, cell, cell);
 
-  if (L.showCode) T(r.ticket_code, by + box + W * 0.05, `600 ${Math.round(W * 0.032)}px Montserrat, sans-serif`, '6px');
+  if (L.showCode) {
+    const codeFontSize = Math.min(8, Math.max(1, Number(L.codeFontSize) || DEFAULT_PASS_LAYOUT.codeFontSize));
+    const scale = codeFontSize / DEFAULT_PASS_LAYOUT.codeFontSize;
+    T(r.ticket_code, by + box + W * 0.05, `600 ${Math.round(W * codeFontSize / 100)}px Montserrat, sans-serif`, `${6 * scale}px`);
+  }
 
   if (d.guide) {                                // optional red outline (dashboard preview only)
     x.save(); x.strokeStyle = 'red'; x.lineWidth = 3; x.setLineDash([12, 8]); x.strokeRect(bx, by, box, box); x.restore();
